@@ -1416,8 +1416,9 @@ compose.desktop {
             "--enable-native-access=ALL-UNNAMED",
             // Without these the JVM sizes the heap from the machine's RAM (about
             // 1 GB initial and a quarter of RAM as maximum) and G1 keeps hundreds
-            // of MB committed for a live set of roughly 100 MB.
-            "-Xms256m",
+            // of MB committed for a live set of roughly 100 MB. A 64 MB floor lets
+            // the periodic GC below hand an idle app's heap back to macOS.
+            "-Xms64m",
             "-Xmx2g",
             "-XX:MinHeapFreeRatio=15",
             "-XX:MaxHeapFreeRatio=50",
@@ -1426,6 +1427,9 @@ compose.desktop {
             // Skiko's FrameWatcher calls System.gc() every 30 s while frames are
             // being rendered; as a full collection that is a 40-50 ms pause.
             "-XX:+ExplicitGCInvokesConcurrent",
+            // Skia keeps up to 256 MB of GPU textures cached by default, which
+            // shows up as graphics memory even on simple screens.
+            "-Dskiko.gpu.resourceCacheLimit=96M",
             smokePlayerUrl?.takeIf { it.isNotBlank() }?.let { "-Dnuvio.desktop.smokePlayerUrl=$it" },
         )
 

@@ -32,6 +32,7 @@ Get the latest DMG from [Releases](https://github.com/raahinwsu/NuvioMac/release
 | **Battery-aware video rendering** | On battery or in Low Power Mode, the mpv video engine switches to cheaper scaling and dithering (close to mpv's `fast` profile), then goes back to full quality when you plug in. This is the main reason the GPU works about half as hard. | `composeApp/src/desktopMain/native/macos/player_bridge.mm` |
 | **Hardware-accelerated stream decryption** | The bundled nettle 3.9.1 crypto library couldn't detect Apple Silicon's AES and PMULL instructions on macOS, so it decrypted every HTTPS stream in plain C. A small patch makes it ask macOS which instructions the chip has. | [`native-patches/`](native-patches/) |
 | **HDR only for HDR video** | The player asked macOS for HDR (EDR) output for every video. On MacBook Pro XDR screens that keeps the display in a brighter, more power-hungry mode even for normal videos. Now it only asks for HDR content. | `player_bridge.mm` |
+| **Smaller memory reserves** | The Java heap no longer keeps a 256 MB minimum (the app uses about 40 MB of it), the interface's GPU texture cache is capped at 96 MB instead of 256 MB, and the poster image cache at 128 MB instead of 256 MB. | `composeApp/build.gradle.kts`, `PlatformImageLoader.desktop.kt` |
 | **Fewer timer wakeups** | The player-controls refresh timer can now drift slightly, so macOS can group it with other wakeups. | `player_bridge.mm` |
 | **Apple Silicon only** | Only an arm64 DMG is built; Intel, Windows, Linux, and mobile packaging are gone. | `scripts/build-macos-release-dmgs.sh` |
 
@@ -45,7 +46,8 @@ Both apps played the same stream on an **M1 MacBook Air (8 GB) on battery**, wit
 | Energy Impact (Activity Monitor) | 51–57 | **34–39** | about **⅓ less** |
 | GPU busy | 51–53% | **22–30%** | about **half** |
 | Time spent decrypting the stream (profile samples) | ~1,290 | **~9** | practically gone |
-| WindowServer CPU | ~26% | ~29% | no real change |
+| Memory while playing | ~1.35 GB | **~1.15 GB** | about **15% less** |
+| WindowServer CPU | ~26% | ~24–31% | no real change |
 | Thermal throttling | none | none | — |
 
 Notes:
