@@ -5,8 +5,10 @@
   <h1>MowooTv</h1>
 
   <p>
-    A power-efficient Apple Silicon (M-series) port of the open-source Nuvio desktop media app for macOS.
+    A cooler, battery-friendlier build of the open-source Nuvio media app, made only for Macs with Apple Silicon.
   </p>
+
+  [Download](https://github.com/raahinwsu/NuvioMac/releases/latest) · [What's improved](#whats-improved) · [MowooTv vs. official Nuvio](#mowootv-vs-official-nuvio) · [Build from source](#build-from-source)
 
 </div>
 
@@ -14,21 +16,44 @@
 
 Get the latest DMG from [Releases](https://github.com/raahinwsu/NuvioMac/releases/latest).
 
-- **Mac with Apple Silicon (M1 or newer) only.** There are no Intel, Windows, or Linux builds.
-- The app is not notarized by Apple, so the first launch is blocked by Gatekeeper. Drag **MowooTv** to Applications, then either right-click it and choose **Open**, or run:
+- **Apple Silicon Macs only (M1 or newer).** There are no Intel, Windows, or Linux builds.
+- MowooTv isn't notarized by Apple, so macOS blocks the first launch. Drag **MowooTv** into Applications, then right-click it and choose **Open**, or run:
 
   ```bash
   xattr -dr com.apple.quarantine /Applications/MowooTv.app
   ```
 
-## What's different from upstream Nuvio
+- Sign in with your existing Nuvio account. MowooTv keeps its own settings, separate from the official app.
 
-- **Battery-aware video rendering.** On battery or in Low Power Mode, mpv switches to cheaper scaling and dithering (close to its `fast` profile) and restores full quality on AC power.
-- **HDR (EDR) only for HDR video.** Upstream requested HDR output for every video, which keeps XDR displays in a more power-hungry mode.
-- **Hardware-accelerated stream decryption.** The bundled nettle 3.9.1 could not detect Apple Silicon crypto instructions on macOS and decrypted HTTPS streams in plain C. See [`native-patches/`](native-patches/).
-- **Fewer timer wakeups** in the player controls.
+## What's improved
 
-On an M1 MacBook Air playing the same stream on battery, this cut the app's CPU use from about 50–56% to 34–38% of one core and GPU load from about 52% to 22–30%.
+| Change | What it fixes | Where |
+|---|---|---|
+| **Battery-aware video rendering** | On battery or in Low Power Mode, the mpv video engine switches to cheaper scaling and dithering (close to mpv's `fast` profile), then goes back to full quality when you plug in. This is the main reason the GPU works about half as hard. | `composeApp/src/desktopMain/native/macos/player_bridge.mm` |
+| **Hardware-accelerated stream decryption** | The bundled nettle 3.9.1 crypto library couldn't detect Apple Silicon's AES and PMULL instructions on macOS, so it decrypted every HTTPS stream in plain C. A small patch makes it ask macOS which instructions the chip has. | [`native-patches/`](native-patches/) |
+| **HDR only for HDR video** | The player asked macOS for HDR (EDR) output for every video. On MacBook Pro XDR screens that keeps the display in a brighter, more power-hungry mode even for normal videos. Now it only asks for HDR content. | `player_bridge.mm` |
+| **Fewer timer wakeups** | The player-controls refresh timer can now drift slightly, so macOS can group it with other wakeups. | `player_bridge.mm` |
+| **Apple Silicon only** | Only an arm64 DMG is built; Intel, Windows, Linux, and mobile packaging are gone. | `scripts/build-macos-release-dmgs.sh` |
+
+## MowooTv vs. official Nuvio
+
+Both apps played the same stream on an **M1 MacBook Air (8 GB) on battery**, with Low Power Mode off and only one of the two apps open at a time. Each figure is from about 30 seconds of sampling with `top`, `ioreg`, and `sample`.
+
+| Measurement | Official Nuvio 0.1.42-alpha | MowooTv | Change |
+|---|---|---|---|
+| App CPU (% of one core) | 50–56% | **34–38%** | about **⅓ less** |
+| Energy Impact (Activity Monitor) | 51–57 | **34–39** | about **⅓ less** |
+| GPU busy | 51–53% | **22–30%** | about **half** |
+| Time spent decrypting the stream (profile samples) | ~1,290 | **~9** | practically gone |
+| WindowServer CPU | ~26% | ~29% | no real change |
+| Thermal throttling | none | none | — |
+
+Notes:
+
+- This is a rough comparison, not a lab benchmark. The two runs sampled different points in the video, so treat the numbers as approximate. Every measurement moved in the same direction.
+- Activity Monitor's Energy Impact mostly reflects CPU, so it understates the GPU savings. On a fanless MacBook Air, GPU load turns directly into heat.
+- Video decoding was already on Apple's hardware decoder in both apps.
+- The HDR change doesn't affect the MacBook Air, which has no HDR display, so it isn't part of these numbers.
 
 ## Build from source
 
@@ -39,7 +64,7 @@ git clone https://github.com/raahinwsu/NuvioMac.git
 cd NuvioMac
 ```
 
-Create `local.properties` (it is git-ignored) with the backend settings the app should use:
+Create `local.properties` (it's ignored by git) with the backend settings the app should use:
 
 ```properties
 NUVIO_SUPABASE_URL=...
@@ -58,12 +83,10 @@ Package the DMG:
 ./scripts/build-macos-release-dmgs.sh
 ```
 
-### Accelerated nettle
-
-The runtime `libnettle.8.dylib` must be rebuilt with [`native-patches/nettle-3.9.1-darwin-arm64-detect.patch`](native-patches/nettle-3.9.1-darwin-arm64-detect.patch) to get hardware AES/GCM. Steps are in [`native-patches/README.md`](native-patches/README.md).
+To get the decryption speed-up in your own build, rebuild `libnettle.8.dylib` with the patch, following [`native-patches/README.md`](native-patches/README.md).
 
 ## Credits and license
 
-MowooTv is a fork of [Nuvio Desktop](https://github.com/NuvioMedia/NuvioDesktop) by Nuvio Media and is not affiliated with or endorsed by them.
+MowooTv is a fork of [Nuvio Desktop](https://github.com/NuvioMedia/NuvioDesktop) by Nuvio Media. It isn't affiliated with or endorsed by them. Accounts, sync, and supporter membership are Nuvio's services.
 
 Licensed under the [GNU General Public License v3.0](./LICENSE).
