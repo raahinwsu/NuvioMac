@@ -40,23 +40,26 @@ Get the latest DMG from [Releases](https://github.com/raahinwsu/NuvioMac/release
 
 ## MowooTv vs. official Nuvio
 
-Both apps played the same stream on an **M1 MacBook Air (8 GB) on battery**, with Low Power Mode off and only one of the two apps open at a time. Each figure is from about 30 seconds of sampling with `top`, `ioreg`, and `sample`.
+All apps played the same stream on an **M1 MacBook Air (8 GB) on battery**, with Low Power Mode off and only one app open at a time. Each figure is from about 30 seconds of sampling with `top`, `ioreg`, `footprint`, and `sample`, a few minutes after launch. MowooTv's numbers are from the current release.
 
-| Measurement | Official Nuvio 0.1.42-alpha | MowooTv | Change |
-|---|---|---|---|
-| App CPU (% of one core) | 50–56% | **34–38%** | about **⅓ less** |
-| Energy Impact (Activity Monitor) | 51–57 | **34–39** | about **⅓ less** |
-| GPU busy | 51–53% | **22–30%** | about **half** |
-| Time spent decrypting the stream (profile samples) | ~1,290 | **~9** | practically gone |
-| Memory while playing | ~1.35 GB | **~1.15 GB** | about **15% less** |
-| WindowServer CPU | ~26% | ~24–31% | no real change |
-| Thermal throttling | none | none | — |
+| Measurement | Official Nuvio 0.1.42-alpha | **MowooTv** | Change vs. Nuvio | Harbor (for reference) |
+|---|---|---|---|---|
+| App CPU (% of one core) | 50–56% | **30–38%** | about **⅓ less** | 77–90% |
+| Energy Impact (Activity Monitor) | 51–57 | **34–40** | about **⅓ less** | 77–90 |
+| GPU busy | 51–53% | **17–18%** | about **⅔ less** | 49–54% |
+| Memory while playing | ~1.35 GB | **~1.0–1.2 GB** | about **20% less** | ~0.9 GB |
+| Time spent decrypting the stream (profile samples) | ~1,290 | **~10–25** | practically gone | — |
+| WindowServer CPU | ~26% | ~19–26% | no real change | ~22% |
+| Thermal throttling | none | none | — | none |
 
 Notes:
 
-- This is a rough comparison, not a lab benchmark. The two runs sampled different points in the video, so treat the numbers as approximate. Every measurement moved in the same direction.
+- This is a rough comparison, not a lab benchmark. The runs sampled different points in the video, so treat the numbers as approximate. Every MowooTv measurement moved in the same direction.
+- MowooTv's CPU is a few points higher for about the first minute after launch, while Java compiles the app's most-used code, then settles.
 - Activity Monitor's Energy Impact mostly reflects CPU, so it understates the GPU savings. On a fanless MacBook Air, GPU load turns directly into heat.
-- Video decoding was already on Apple's hardware decoder in both apps.
+- Plugged in, MowooTv switches back to full-quality video scaling, so GPU load and memory rise to about official Nuvio's level (about 50% GPU and 1.4 GB).
+- Video decoding is on Apple's hardware decoder in all three apps.
+- Harbor's CPU includes a separate background process that generates seek-bar thumbnails. Harbor is built in Rust on macOS's own web view, with no Java runtime, which is why it uses less memory.
 - The HDR change doesn't affect the MacBook Air, which has no HDR display, so it isn't part of these numbers.
 
 ## Build from source
