@@ -1494,6 +1494,14 @@ compose.desktop {
         buildTypes.release.proguard {
             isEnabled.set(false)
         }
+        // Packaging runs the app once with -Dcompose.aot.training-run=true (Main.kt
+        // closes itself after the home screen loads) and records the classes it
+        // used into app.jsa. Release builds map that archive instead of parsing
+        // ~21k classes into private memory, which trims footprint and startup time.
+        // If the archive ever does not match, the JVM just starts without it.
+        buildTypes.release.aot {
+            mode = org.jetbrains.compose.desktop.application.dsl.AotMode.AppCdsPrebuild
+        }
     }
 }
 

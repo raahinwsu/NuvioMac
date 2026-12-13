@@ -33,6 +33,8 @@ Get the latest DMG from [Releases](https://github.com/raahinwsu/NuvioMac/release
 | **Hardware-accelerated stream decryption** | The bundled nettle 3.9.1 crypto library couldn't detect Apple Silicon's AES and PMULL instructions on macOS, so it decrypted every HTTPS stream in plain C. A small patch makes it ask macOS which instructions the chip has. | [`native-patches/`](native-patches/) |
 | **HDR only for HDR video** | The player asked macOS for HDR (EDR) output for every video. On MacBook Pro XDR screens that keeps the display in a brighter, more power-hungry mode even for normal videos. Now it only asks for HDR content. | `player_bridge.mm` |
 | **Smaller memory reserves** | The Java heap no longer keeps a 256 MB minimum (the app uses about 40 MB of it), the interface's GPU texture cache is capped at 96 MB instead of 256 MB, and the poster image cache at 128 MB instead of 256 MB. | `composeApp/build.gradle.kts`, `PlatformImageLoader.desktop.kt` |
+| **Shared class archive (AppCDS)** | The release build records the ~17,000 Java classes the app loads at startup into an archive inside the app, and maps it at launch instead of loading each class from scratch. Idle memory drops by about 60 MB. | `composeApp/build.gradle.kts`, `Main.kt` |
+| **Less work during playback** | The player screen updates four times a second; the subtitle menu no longer regroups every track by language on each update. | `PlayerScreenRuntimeUi.kt` |
 | **Fewer timer wakeups** | The player-controls refresh timer can now drift slightly, so macOS can group it with other wakeups. | `player_bridge.mm` |
 | **Apple Silicon only** | Only an arm64 DMG is built; Intel, Windows, Linux, and mobile packaging are gone. | `scripts/build-macos-release-dmgs.sh` |
 

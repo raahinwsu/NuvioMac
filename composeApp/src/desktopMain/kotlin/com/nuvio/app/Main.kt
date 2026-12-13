@@ -120,6 +120,15 @@ fun main(args: Array<String>) {
             exitApplication()
         }
 
+        if (System.getProperty("compose.aot.training-run") == "true") {
+            // Packaging's class-archive training run: let startup and the home
+            // screen load, then quit so the build can record the loaded classes.
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(25_000)
+                closeApplication()
+            }
+        }
+
         SwingWindow(
             onCloseRequest = closeApplication,
             title = if (smokePlayerUrl == null) "MowooTv" else "MowooTv Player Smoke",

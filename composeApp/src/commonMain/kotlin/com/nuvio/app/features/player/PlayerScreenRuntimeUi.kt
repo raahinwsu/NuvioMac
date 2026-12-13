@@ -1831,28 +1831,55 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
     val selectedAddon = selectedAddonSubtitle
     val syncState = autoSync?.takeIf { it.url == selectedAddon?.url }?.state
     val syncStateLabel = syncState?.let { stringResource(autoSyncStatusLabel(it)) }.orEmpty()
-    var selectedLanguageKey = "__off__"
-    var selectedOptionId = ""
-    if (selectedAddon != null || selectedSubtitleIndex != -1) {
-        selectedLanguageKey = selectedSubtitleLanguageKey(
-            subtitleTracks = subtitleTracks,
-            selectedSubtitleIndex = selectedSubtitleIndex,
-            selectedAddonSubtitle = selectedAddon,
+    // The player screen recomposes on every 250 ms playback snapshot; the language
+    // grouping below runs regex-based language normalization over every track, so it
+    // is recomputed only when the tracks, the selection or the settings change.
+    val currentSubtitleTracks = subtitleTracks
+    val currentAddonSubtitles = visibleAddonSubtitles
+    val currentSelectedIndex = selectedSubtitleIndex
+    val showOnlyPreferred = subtitleStyle.showOnlyPreferredLanguages
+    val model = remember(
+        currentSubtitleTracks,
+        currentAddonSubtitles,
+        currentSelectedIndex,
+        selectedAddon,
+        playerSettingsUiState,
+        showOnlyPreferred,
+    ) {
+        var languageKey = "__off__"
+        var optionId = ""
+        if (selectedAddon != null || currentSelectedIndex != -1) {
+            languageKey = selectedSubtitleLanguageKey(
+                subtitleTracks = currentSubtitleTracks,
+                selectedSubtitleIndex = currentSelectedIndex,
+                selectedAddonSubtitle = selectedAddon,
+            )
+            optionId = selectedSubtitleOptionId(
+                subtitleTracks = currentSubtitleTracks,
+                selectedSubtitleIndex = currentSelectedIndex,
+                selectedAddonSubtitle = selectedAddon,
+            ).orEmpty()
+        }
+        val preferredLanguages = preferredSubtitleTargetsForSettings(playerSettingsUiState)
+        val items = buildSubtitleLanguageItems(
+            subtitleTracks = currentSubtitleTracks,
+            addonSubtitles = currentAddonSubtitles,
+            preferredLanguages = preferredLanguages,
+            showOnlyPreferredLanguages = showOnlyPreferred && preferredLanguages.isNotEmpty(),
+            selectedLanguageKey = languageKey,
         )
-        selectedOptionId = selectedSubtitleOptionId(
-            subtitleTracks = subtitleTracks,
-            selectedSubtitleIndex = selectedSubtitleIndex,
-            selectedAddonSubtitle = selectedAddon,
-        ).orEmpty()
+        val optionsByLanguage = items.associate { language ->
+            language.key to buildSubtitleSelectionOptions(
+                languageKey = language.key,
+                subtitleTracks = currentSubtitleTracks,
+                addonSubtitles = currentAddonSubtitles,
+            )
+        }
+        CachedSubtitleSelectionModel(languageKey, optionId, items, optionsByLanguage)
     }
-    val preferredLanguages = preferredSubtitleTargetsForSettings(playerSettingsUiState)
-    val languageItems = buildSubtitleLanguageItems(
-        subtitleTracks = subtitleTracks,
-        addonSubtitles = visibleAddonSubtitles,
-        preferredLanguages = preferredLanguages,
-        showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages && preferredLanguages.isNotEmpty(),
-        selectedLanguageKey = selectedLanguageKey,
-    )
+    val selectedLanguageKey = model.selectedLanguageKey
+    val selectedOptionId = model.selectedOptionId
+    val languageItems = model.languageItems
     val noneLabel = stringResource(Res.string.compose_player_none)
     val unknownLabel = stringResource(Res.string.subtitle_language_unknown)
     val builtInLabel = stringResource(Res.string.compose_player_built_in)
@@ -1871,11 +1898,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
         )
     }
     val options = languageItems.flatMap { language ->
-        buildSubtitleSelectionOptions(
-            languageKey = language.key,
-            subtitleTracks = subtitleTracks,
-            addonSubtitles = visibleAddonSubtitles,
-        ).map { option ->
+        model.optionsByLanguage[language.key].orEmpty().map { option ->
             when (option) {
                 is SubtitleSelectionOption.BuiltIn -> PlayerControlSubtitleOptionItem(
                     id = option.id,
@@ -1899,7 +1922,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
                         id = option.id,
                         languageKey = language.key,
                         kind = "addon",
-                        index = visibleAddonSubtitles.indexOf(option.subtitle).coerceAtLeast(0),
+                        index = currentAddonSubtitles.indexOf(option.subtitle).coerceAtLeast(0),
                         sourceLabel = option.subtitle.addonName ?: addonLabel,
                         title = title,
                         metadata = (option.subtitle.label ?: option.subtitle.display).takeIf {
@@ -1922,6 +1945,13 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
         syncStateLabel = syncStateLabel,
     )
 }
+
+private class CachedSubtitleSelectionModel(
+    val selectedLanguageKey: String,
+    val selectedOptionId: String,
+    val languageItems: List<SubtitleLanguageItem>,
+    val optionsByLanguage: Map<String, List<SubtitleSelectionOption>>,
+)
 
 private fun PlayerScreenRuntime.buildPlayerControlSubtitleCueItems(): List<PlayerControlSubtitleCueItem> =
     playerControlsNearestSubtitleCues().mapIndexed { index, cue ->
