@@ -1,6 +1,8 @@
 #import <Cocoa/Cocoa.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/hidsystem/ev_keymap.h>
+#import <IOKit/ps/IOPowerSources.h>
+#import <IOKit/ps/IOPSKeys.h>
 #import <MediaPlayer/MediaPlayer.h>
 #define GL_SILENCE_DEPRECATION
 #import <OpenGL/OpenGL.h>
@@ -866,13 +868,17 @@ static void mpvRenderUpdateCallback(void *callbackContext) {
     [self updateMetalLayerLayout];
 }
 
+- (void)applyWantsExtendedDynamicRange:(BOOL)wantsEdr {
+    setBoolWithSelector(self, @"setWantsExtendedDynamicRangeContent:", wantsEdr);
+    setBoolWithSelector(self.window, @"setWantsExtendedDynamicRangeContent:", wantsEdr);
+    setBoolWithSelector(self.window.contentView, @"setWantsExtendedDynamicRangeContent:", wantsEdr);
+    setBoolWithSelector(_openGLLayer, @"setWantsExtendedDynamicRangeContent:", wantsEdr);
+}
+
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     [self updateMetalLayerLayout];
-    setBoolWithSelector(self, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(self.window, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(self.window.contentView, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(_openGLLayer, @"setWantsExtendedDynamicRangeContent:", YES);
+    [self applyWantsExtendedDynamicRange:(_hasConfiguredEdr && _edrEnabled)];
 }
 
 - (void)viewWillStartLiveResize {
@@ -936,10 +942,7 @@ static void mpvRenderUpdateCallback(void *callbackContext) {
         return;
     }
 
-    setBoolWithSelector(self, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(self.window, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(self.window.contentView, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(_openGLLayer, @"setWantsExtendedDynamicRangeContent:", YES);
+    [self applyWantsExtendedDynamicRange:_edrEnabled];
 
     CGColorSpaceRef colorSpace = _edrEnabled
         ? copyPqColorSpaceForPrimaries(_edrPrimaries)
@@ -965,10 +968,10 @@ static void mpvRenderUpdateCallback(void *callbackContext) {
     _edrMetadataMaxNits = enabled ? normalizedHdrMetadataMaxNits(targetPeakNits) : hdrMetadataMaxNits();
     _lastAppliedEdrLayerKey = nil;
 
-    setBoolWithSelector(self, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(self.window, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(self.window.contentView, @"setWantsExtendedDynamicRangeContent:", YES);
-    setBoolWithSelector(_openGLLayer, @"setWantsExtendedDynamicRangeContent:", YES);
+    // Only request EDR for real HDR content. Requesting it for SDR keeps XDR /
+    // mini-LED panels in high-headroom HDR compositing for the whole session,
+    // which costs noticeable power and heat for no visual benefit.
+    [self applyWantsExtendedDynamicRange:enabled];
 
     CGColorSpaceRef colorSpace = enabled
         ? copyPqColorSpaceForPrimaries(primaries)
@@ -1099,6 +1102,35 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     mpv_set_option_string(mpv, name, value);
 }
 
+// True when the Mac is running on battery or Low Power Mode is on. Used to drop
+// mpv's GPU-heavy scaling/dithering, which dominates render cost on Retina displays.
+static BOOL nuvioPrefersPowerSavingRendering(void) {
+    if (NSProcessInfo.processInfo.isLowPowerModeEnabled) {
+        return YES;
+    }
+    CFTypeRef info = IOPSCopyPowerSourcesInfo();
+    if (!info) {
+        return NO;
+    }
+    CFStringRef sourceType = IOPSGetProvidingPowerSourceType(info);
+    BOOL onBattery = sourceType
+        && CFStringCompare(sourceType, CFSTR(kIOPMBatteryPowerKey), 0) == kCFCompareEqualTo;
+    CFRelease(info);
+    return onBattery;
+}
+
+// Roughly mpv's "fast" profile. Each option is restored to its previous value on AC power.
+static const char *const kNuvioPowerSavingRenderOptions[][2] = {
+    {"scale", "bilinear"},
+    {"dscale", "bilinear"},
+    {"cscale", "bilinear"},
+    {"dither", "no"},
+    {"correct-downscaling", "no"},
+    {"linear-downscaling", "no"},
+    {"sigmoid-upscaling", "no"},
+    {"deband", "no"},
+};
+
 @implementation MpvWebPlayer {
     NSView *_hostView;
     PlayerMetalView *_videoView;
@@ -1150,6 +1182,10 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     NSString *_pendingControlsJson;
     double _initialStartSeconds;
     BOOL _controlsSyncInFlight;
+    BOOL _powerSavingRenderingKnown;
+    BOOL _powerSavingRenderingActive;
+    NSUInteger _powerSourceCheckTick;
+    NSDictionary<NSString *, NSString *> *_fullQualityRenderOptions;
     NSRect _lastAppliedNativeLayoutBounds;
     BOOL _lastAppliedNativeLayoutWasLiveResize;
     NSTimeInterval _lightweightResizeSettleUntil;
@@ -1302,6 +1338,12 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
                                            selector:@selector(syncControls)
                                            userInfo:nil
                                             repeats:YES];
+    // Let macOS coalesce this UI poll with other wakeups instead of firing on an exact grid.
+    _timer.tolerance = 0.15;
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handlePowerStateChanged:)
+                                                 name:NSProcessInfoPowerStateDidChangeNotification
+                                               object:nil];
     return self;
 }
 
@@ -1820,6 +1862,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
         @throw [NSException exceptionWithName:@"PlayerBridgeError" reason:reason userInfo:nil];
     }
     [self startMpvEventDrain];
+    [self applyPowerSavingRenderingIfNeeded:YES];
 
     NSString *renderError = nil;
     if (![_videoView createMpvRenderContext:_mpv error:&renderError]) {
@@ -1852,9 +1895,60 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     [self setPaused:!playWhenReady];
 }
 
+- (void)handlePowerStateChanged:(NSNotification *)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self applyPowerSavingRenderingIfNeeded:NO];
+    });
+}
+
+- (void)applyPowerSavingRenderingIfNeeded:(BOOL)force {
+    if (!_mpv) {
+        return;
+    }
+    BOOL wantsPowerSaving = nuvioPrefersPowerSavingRendering();
+    if (!force && _powerSavingRenderingKnown && wantsPowerSaving == _powerSavingRenderingActive) {
+        return;
+    }
+    _powerSavingRenderingKnown = YES;
+    if (wantsPowerSaving == _powerSavingRenderingActive) {
+        return;
+    }
+    size_t optionCount = sizeof(kNuvioPowerSavingRenderOptions) / sizeof(kNuvioPowerSavingRenderOptions[0]);
+    if (wantsPowerSaving) {
+        NSMutableDictionary<NSString *, NSString *> *previous = [NSMutableDictionary dictionary];
+        for (size_t index = 0; index < optionCount; index++) {
+            const char *name = kNuvioPowerSavingRenderOptions[index][0];
+            char *value = mpv_get_property_string(_mpv, name);
+            if (value) {
+                NSString *text = [NSString stringWithUTF8String:value];
+                if (text) {
+                    previous[[NSString stringWithUTF8String:name]] = text;
+                }
+                mpv_free(value);
+            }
+            mpv_set_property_string(_mpv, name, kNuvioPowerSavingRenderOptions[index][1]);
+        }
+        _fullQualityRenderOptions = [previous copy];
+    } else {
+        for (NSString *name in _fullQualityRenderOptions) {
+            mpv_set_property_string(_mpv, name.UTF8String, _fullQualityRenderOptions[name].UTF8String);
+        }
+        _fullQualityRenderOptions = nil;
+    }
+    _powerSavingRenderingActive = wantsPowerSaving;
+    [self sendPlayerLog:"nuvio-power"
+                  level:MPV_LOG_LEVEL_INFO
+                   text:wantsPowerSaving ? "power-saving rendering on (battery or Low Power Mode)\n"
+                                         : "power-saving rendering off (full quality)\n"];
+}
+
 - (void)syncControls {
     if (!_webView || !_mpv) {
         return;
+    }
+    if (++_powerSourceCheckTick >= 20) {
+        _powerSourceCheckTick = 0;
+        [self applyPowerSavingRenderingIfNeeded:NO];
     }
     [self layoutNativeSubviews];
     [self focusControlsWebViewIfNeeded];

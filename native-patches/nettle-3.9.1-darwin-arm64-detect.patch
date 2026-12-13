@@ -1,0 +1,42 @@
+--- a/fat-arm64.c	2026-12-13 12:52:57
++++ b/fat-arm64.c	2026-12-13 12:52:57
+@@ -50,6 +50,9 @@
+ # include <sys/sysctl.h>
+ # include <machine/cpu.h>
+ # include <machine/armreg.h>
++#elif defined(__APPLE__)
++# include <sys/types.h>
++# include <sys/sysctl.h>
+ #endif
+ 
+ #include "nettle-types.h"
+@@ -86,6 +89,17 @@
+ #define MATCH(s, slen, literal, llen) \
+   ((slen) == (llen) && memcmp ((s), (literal), llen) == 0)
+ 
++#if defined(__APPLE__)
++/* Darwin exposes Armv8 crypto extensions as hw.optional.arm.FEAT_* sysctls. */
++static int
++darwin_has_feature (const char *name)
++{
++  int value = 0;
++  size_t len = sizeof(value);
++  return sysctlbyname (name, &value, &len, NULL, 0) == 0 && value != 0;
++}
++#endif
++
+ static void
+ get_arm64_features (struct arm64_features *features)
+ {
+@@ -141,6 +155,11 @@
+         = (ID_AA64ISAR0_SHA1(isar0) >= ID_AA64ISAR0_SHA1_BASE);
+       features->have_sha2
+         = (ID_AA64ISAR0_SHA2(isar0) >= ID_AA64ISAR0_SHA2_BASE);
++#elif defined(__APPLE__)
++      features->have_aes = darwin_has_feature ("hw.optional.arm.FEAT_AES");
++      features->have_pmull = darwin_has_feature ("hw.optional.arm.FEAT_PMULL");
++      features->have_sha1 = darwin_has_feature ("hw.optional.arm.FEAT_SHA1");
++      features->have_sha2 = darwin_has_feature ("hw.optional.arm.FEAT_SHA256");
+ #endif
+     }
+ }
