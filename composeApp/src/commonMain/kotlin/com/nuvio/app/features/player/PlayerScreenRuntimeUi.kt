@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -87,7 +90,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         onDispose { systemBackRegistration(null) }
     }
     val isInPip = rememberIsInPictureInPicture()
-    val displayedPositionMs = scrubbingPositionMs ?: playbackSnapshot.positionMs
+    // Shadows the live snapshot, so that playback progress alone does not rebuild this function.
+    val playbackSnapshot by rememberUiPlaybackSnapshot()
+    val progress = Snapshot.withoutReadObservation { runtime.playbackSnapshot }
+    val displayedPositionMs = scrubbingPositionMs
+        ?: if (isDesktop) progress.positionMs else playbackSnapshot.positionMs
     val seasonNumber = activeSeasonNumber
     val episodeNumber = activeEpisodeNumber
     val episodeTitle = activeEpisodeTitle
@@ -105,9 +112,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 title = runtime.title,
                 episodeLabel = episodeLabel,
                 posterUrl = runtime.poster,
-                isPlaying = playbackSnapshot.isPlaying,
-                positionMs = playbackSnapshot.positionMs,
-                durationMs = playbackSnapshot.durationMs,
+                isPlaying = runtime.playbackSnapshot.isPlaying,
+                positionMs = runtime.playbackSnapshot.positionMs,
+                durationMs = runtime.playbackSnapshot.durationMs,
             ),
         )
     }
@@ -481,7 +488,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         showExternalPlayer = if (isDesktop) canOpenExternalPlayer() else args.onOpenInExternalPlayer != null,
         durationMs = playbackSnapshot.durationMs,
         positionMs = displayedPositionMs,
-        bufferedPositionMs = playbackSnapshot.bufferedPositionMs.coerceAtLeast(0L),
+        bufferedPositionMs = progress.bufferedPositionMs.coerceAtLeast(0L),
         sourceIsLoading = sourceStreamsState.isAnyLoading,
         sourceFilters = sourceFilters,
         sourceItems = sourceItems,
@@ -759,7 +766,6 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         Box(modifier = videoModifier) {
             RenderPlaybackOverlays(
                 runtime = runtime,
-                displayedPositionMs = displayedPositionMs,
                 currentGestureFeedback = currentGestureFeedback,
                 p2pInitialLoadingMessage = p2pInitialLoadingMessage,
                 p2pInitialLoadingProgress = p2pInitialLoadingProgress,
@@ -780,9 +786,27 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 panelVisible = showPartyPanel && !isInPip,
             )
         }
-        RenderPlayerModals(displayedPositionMs = displayedPositionMs)
+        RenderPlayerModals()
     }
 }
+
+/**
+ * The engine reports progress every 250 ms. On desktop the native controls read it from the
+ * player themselves, so composables that only show progress in some states leave it out of the
+ * snapshot they read until [needsProgress] and stay idle during normal playback.
+ */
+@Composable
+private fun PlayerScreenRuntime.rememberUiPlaybackSnapshot(
+    needsProgress: PlayerScreenRuntime.() -> Boolean = { false },
+): State<PlayerPlaybackSnapshot> = remember(this) {
+    derivedStateOf {
+        val keepProgress = !isDesktop || !initialLoadCompleted || needsProgress()
+        playbackSnapshot.forUi(keepProgress)
+    }
+}
+
+internal fun PlayerPlaybackSnapshot.forUi(keepProgress: Boolean): PlayerPlaybackSnapshot =
+    if (keepProgress || isLoading) this else copy(positionMs = 0L, bufferedPositionMs = 0L)
 
 @Composable
 private fun p2pConnectingPhaseLabel(phase: String): String = when (phase) {
@@ -2093,7 +2117,6 @@ private fun MetaVideo.playerControlsEpisodeCode(): String =
 @Composable
 private fun BoxScope.RenderPlaybackOverlays(
     runtime: PlayerScreenRuntime,
-    displayedPositionMs: Long,
     currentGestureFeedback: GestureFeedbackState?,
     p2pInitialLoadingMessage: String?,
     p2pInitialLoadingProgress: Float?,
@@ -2104,6 +2127,8 @@ private fun BoxScope.RenderPlaybackOverlays(
     folded: Boolean,
 ) {
     runtime.run {
+        val playbackSnapshot by rememberUiPlaybackSnapshot { playerControlsLocked && lockedOverlayVisible }
+        val displayedPositionMs = scrubbingPositionMs ?: playbackSnapshot.positionMs
         PlayerPlaybackOverlays(
             playerControlsLocked = playerControlsLocked,
             useLegacyLayout = isDesktop || playerSettingsUiState.useLegacyPlayerLayout,
@@ -2179,7 +2204,9 @@ private fun BoxScope.RenderPlaybackOverlays(
 }
 
 @Composable
-private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
+private fun PlayerScreenRuntime.RenderPlayerModals() {
+    val playbackSnapshot by rememberUiPlaybackSnapshot { showChaptersPanel }
+    val displayedPositionMs = scrubbingPositionMs ?: playbackSnapshot.positionMs
     PlayerChaptersPanel(
         visible = showChaptersPanel && chapters.isNotEmpty(),
         chapters = chapters,

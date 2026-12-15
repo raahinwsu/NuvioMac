@@ -123,6 +123,8 @@ internal class NativePlayerController(
     private var releaseTimedOut: Boolean = false
     private var terminalReleaseFailure: String? = null
     private var controlsState = PlayerControlsState()
+    @Volatile
+    private var lastSnapshot: PlayerPlaybackSnapshot? = null
     private var pictureInPictureActive = false
     @Volatile
     private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
@@ -559,17 +561,29 @@ internal class NativePlayerController(
         NativePlayerBridge.updateControls(current, stateWithVolume.toControlsJson(isFullscreen, ::refreshControlsForImage))
     }
 
+    /** Sends the current controls again. The player screen does not update them for progress alone. */
+    @Synchronized
+    fun resendControls() {
+        lastSnapshot?.let { snapshot ->
+            controlsState = controlsState.copy(
+                positionMs = snapshot.positionMs,
+                bufferedPositionMs = snapshot.bufferedPositionMs.coerceAtLeast(0L),
+            )
+        }
+        updateControls(controlsState)
+    }
+
     private fun refreshControlsForImage() {
         SwingUtilities.invokeLater {
             if (releaseRequested) return@invokeLater
             lastSentControlsStructureKey = null
-            updateControls(controlsState)
+            resendControls()
         }
     }
 
     fun onDesktopFullscreenChanged() {
         lastSentControlsStructureKey = null
-        updateControls(controlsState)
+        resendControls()
         requestKeyboardFocus()
     }
 
@@ -778,7 +792,7 @@ internal class NativePlayerController(
             DesktopPlayerVolumeStorage.saveVolumeLevel(nextLevel)
             NativePlayerBridge.setVolume(current, nextLevel)
             controlsState = controlsState.copy(volumeLevel = nextLevel)
-            updateControls(controlsState)
+            resendControls()
         }
     }
 
@@ -790,7 +804,7 @@ internal class NativePlayerController(
             currentVolumeLevel = nextLevel
             NativePlayerBridge.setVolume(current, nextLevel)
             controlsState = controlsState.copy(volumeLevel = nextLevel)
-            updateControls(controlsState)
+            resendControls()
         }
     }
 
@@ -842,7 +856,7 @@ internal class NativePlayerController(
             videoWidth = videoSize.width,
             videoHeight = videoSize.height,
         )
-    }
+    }.also { lastSnapshot = it }
 
     private inline fun <T> readState(fallback: T, read: (Long) -> T): T = synchronized(stateReadLock) {
         val current = handle
