@@ -18,7 +18,8 @@ internal actual fun currentDeviceClientMetadata(): DeviceClientMetadata {
         .joinToString(" ")
 
     return DeviceClientMetadata(
-        clientName = "MowooTv (Mac)",
+        // Nuvio's server only accepts client names it knows, so this must not be rebranded.
+        clientName = "Nuvio Desktop",
         deviceName = deviceName,
         platform = platform,
     )
