@@ -1664,6 +1664,15 @@ tasks.matching { it.name == "packageDmg" }.configureEach {
 
 tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
     doLast {
+        val binaries = layout.buildDirectory.dir("compose/binaries/main-release").get().asFile
+        val process = ProcessBuilder(
+            rootDir.resolve("scripts/restore-macos-dmg-jar-times.sh").absolutePath,
+            binaries.resolve("app/MowooTv.app").absolutePath,
+            binaries.resolve("dmg/MowooTv-$desktopReleasePackageVersion.dmg").absolutePath,
+        ).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { "Could not restore the jar times in the DMG:\n$output" }
+        logger.lifecycle(output.trim())
         if (!isMacosDmgNotarizationRequested) {
             renameMacosDmgOutput(release = true)
         }
