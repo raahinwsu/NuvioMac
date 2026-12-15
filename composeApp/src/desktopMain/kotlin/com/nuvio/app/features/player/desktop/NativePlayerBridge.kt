@@ -123,6 +123,9 @@ internal object NativePlayerBridge {
         height: Int,
     )
     external fun macosVideoApplications(): Array<String>
+
+    /** True on battery or in Low Power Mode; the same check that picks the video render options. */
+    external fun macosPrefersPowerSaving(): Boolean
     external fun setMacosWindowFullscreen(windowViewPtr: Long, fullscreen: Boolean)
 
     external fun setSubtitleVisible(handle: Long, visible: Boolean)

@@ -1,5 +1,9 @@
 package com.nuvio.app.features.home.components
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlinx.coroutines.flow.first
+import kotlin.concurrent.Volatile
 import androidx.compose.animation.animateContentSize
 import com.nuvio.app.controller.ControllerFocusZone
 import com.nuvio.app.controller.controllerFocusable
@@ -118,6 +122,7 @@ private const val HERO_SCROLL_PARALLAX = 0.3f
 private const val HERO_SWIPE_THRESHOLD_FRACTION = 0.16f
 private const val HERO_SWIPE_VELOCITY_THRESHOLD = 300f
 private const val HERO_AUTO_SCROLL_INTERVAL_MS = 8_000L
+private const val HERO_POWER_SAVING_AUTO_SCROLL_INTERVAL_MS = 16_000L
 private const val HERO_TRAILER_START_DELAY_MS = 800L
 private const val HERO_TRAILER_VISIBLE_SCROLL_FRACTION = 0.35f
 private const val MOBILE_HERO_VIEWPORT_RATIO = 0.82f
@@ -127,6 +132,12 @@ private const val ULTRAWIDE_HERO_VIEWPORT_HEIGHT_RATIO = 1f
 private const val DESKTOP_HERO_ULTRAWIDE_HORIZONTAL_PADDING_DP = 120f
 private const val DESKTOP_HERO_ULTRAWIDE_BOTTOM_PADDING_DP = 192f
 private const val DESKTOP_HERO_BOTTOM_FADE_HEIGHT_DP = 300f
+
+/** Lets the platform slow the banner down on battery; each slide redraws the whole window. */
+internal object HomeHeroMotion {
+    @Volatile
+    var prefersPowerSaving: () -> Boolean = { false }
+}
 
 internal data class HomeHeroLayout(
     val isTablet: Boolean,
@@ -164,6 +175,7 @@ internal fun HomeHeroSection(
     var pagerDragActive by remember { mutableStateOf(false) }
     var heroTrailerActive by remember { mutableStateOf(false) }
     val autoScrollPage = pagerState.settledPage
+    val windowInfo = LocalWindowInfo.current
 
     LaunchedEffect(pagerState) {
         pagerState.scrollToPage(pagerState.currentPage)
@@ -179,7 +191,15 @@ internal fun HomeHeroSection(
     ScreenActivityEffect(autoScrollPage, items.size, heroTrailerActive) { active ->
         // The banner stays on its title while that title's trailer is loading or playing.
         if (!active || items.size <= 1 || heroTrailerActive) return@ScreenActivityEffect
-        delay(HERO_AUTO_SCROLL_INTERVAL_MS)
+        delay(
+            if (HomeHeroMotion.prefersPowerSaving()) {
+                HERO_POWER_SAVING_AUTO_SCROLL_INTERVAL_MS
+            } else {
+                HERO_AUTO_SCROLL_INTERVAL_MS
+            },
+        )
+        // Nobody is watching the banner while another app is in front.
+        snapshotFlow { windowInfo.isWindowFocused }.first { it }
         while (
             pagerState.isScrollInProgress ||
             listState?.isScrollInProgress == true ||

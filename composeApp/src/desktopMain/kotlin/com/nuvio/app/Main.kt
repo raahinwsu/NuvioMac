@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import com.nuvio.app.features.home.components.HomeHeroMotion
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.window.WindowPlacement
@@ -75,6 +76,11 @@ fun main(args: Array<String>) {
     installDesktopOpenUriHandler()
     handleDesktopLaunchArgs(args)
     preloadNativePlayerBridgeAsync()
+    if (DesktopHostOs.current == DesktopHostOs.MACOS) {
+        HomeHeroMotion.prefersPowerSaving = {
+            runCatching { NativePlayerBridge.macosPrefersPowerSaving() }.getOrDefault(false)
+        }
+    }
     // Load cached profile data synchronously so the profile color is available
     // on the very first Compose frame (matching Android's SharedPreferences behavior).
     ProfileRepository.loadCachedProfiles()

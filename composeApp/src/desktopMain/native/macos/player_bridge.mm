@@ -3481,6 +3481,13 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setMacosWindowFull
     });
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_macosPrefersPowerSaving(JNIEnv *, jobject) {
+    @autoreleasepool {
+        return nuvioPrefersPowerSavingRendering() ? JNI_TRUE : JNI_FALSE;
+    }
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_macosVideoApplications(JNIEnv *env, jobject) {
     @autoreleasepool {

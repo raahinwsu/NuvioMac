@@ -1435,6 +1435,8 @@ compose.desktop {
             // of MB committed for a live set of roughly 100 MB. A 64 MB floor lets
             // the periodic GC below hand an idle app's heap back to macOS.
             "-Xms64m",
+            // 8-byte instead of 12-byte object headers (JDK 25+).
+            "-XX:+UseCompactObjectHeaders",
             "-Xmx2g",
             "-XX:MinHeapFreeRatio=15",
             "-XX:MaxHeapFreeRatio=50",
@@ -1517,6 +1519,34 @@ compose.desktop {
         // If the archive ever does not match, the JVM just starts without it.
         buildTypes.release.aot {
             mode = org.jetbrains.compose.desktop.application.dsl.AotMode.AppCdsPrebuild
+        }
+    }
+}
+
+// jlink only archives the JDK classes for the default object layout. The app runs with
+// compact object headers, so its runtime needs the matching base archive; without it
+// the JVM ignores app.jsa and loads every class into private memory.
+tasks.matching { it.name == "createRuntimeImage" || it.name == "createReleaseRuntimeImage" }.configureEach {
+    doLast {
+        val launchers = outputs.files.files
+            .flatMap { root -> root.walkTopDown().filter { it.name == "java" && it.parentFile.name == "bin" }.toList() }
+        check(launchers.isNotEmpty()) { "No java launcher in the runtime image" }
+        launchers.forEach { java ->
+            val process = ProcessBuilder(java.absolutePath, "-XX:+UseCompactObjectHeaders", "-Xshare:dump")
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().readText()
+            check(process.waitFor() == 0) { "Could not create the compact-header class archive:\n$output" }
+        }
+    }
+}
+
+// A failed training run leaves no archive but does not fail the build by itself.
+tasks.matching { it.name == "createReleaseAotArchive" }.configureEach {
+    val appDir = layout.buildDirectory.dir("compose/binaries/main-release/app")
+    doLast {
+        check(appDir.get().asFile.walkTopDown().any { it.name == "app.jsa" }) {
+            "The class archive (app.jsa) was not created; see the [cds] lines above."
         }
     }
 }
