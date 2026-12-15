@@ -33,14 +33,15 @@ Get the latest DMG from [Releases](https://github.com/raahinwsu/NuvioMac/release
 | **Hardware-accelerated stream decryption** | The bundled nettle 3.9.1 crypto library couldn't detect Apple Silicon's AES and PMULL instructions on macOS, so it decrypted every HTTPS stream in plain C. A small patch makes it ask macOS which instructions the chip has. | [`native-patches/`](native-patches/) |
 | **HDR only for HDR video** | The player asked macOS for HDR (EDR) output for every video. On MacBook Pro XDR screens that keeps the display in a brighter, more power-hungry mode even for normal videos. Now it only asks for HDR content. | `player_bridge.mm` |
 | **Smaller memory reserves** | The Java heap no longer keeps a 256 MB minimum (the app uses about 40 MB of it), the interface's GPU texture cache is capped at 96 MB instead of 256 MB, and the poster image cache at 128 MB instead of 256 MB. | `composeApp/build.gradle.kts`, `PlatformImageLoader.desktop.kt` |
-| **Shared class archive (AppCDS)** | The release build records the ~17,000 Java classes the app loads at startup into an archive inside the app, and maps it at launch instead of loading each class from scratch. Idle memory drops by about 60 MB. | `composeApp/build.gradle.kts`, `Main.kt` |
-| **Less work during playback** | The player screen updates four times a second; the subtitle menu no longer regroups every track by language on each update. | `PlayerScreenRuntimeUi.kt` |
+| **Shared class archive (AppCDS)** | The release build records the ~17,000 Java classes the app loads at startup into an archive inside the app, and maps it at launch instead of loading each class into private memory. Together with Java 25's compact object headers, this takes about 80 MB off Java's memory. The 0.1.42 download included an archive too, but packaging changed the file times and Java ignored it; the build now checks that the packaged app accepts it. | `composeApp/build.gradle.kts`, `Main.kt`, `scripts/restore-macos-dmg-jar-times.sh` |
+| **Calmer home banner** | Each slide of the home banner redraws much of the window. It now slides every 16 seconds on battery and every 12 plugged in (it was 8), and pauses while another app is in front. | `HomeHeroSection.kt` |
+| **Less work during playback** | The player reports progress four times a second, and each report used to rebuild every control label, source, and episode list. The player screen now ignores reports where only the position changed. | `PlayerScreenRuntimeUi.kt` |
 | **Fewer timer wakeups** | The player-controls refresh timer can now drift slightly, so macOS can group it with other wakeups. | `player_bridge.mm` |
 | **Apple Silicon only** | Only an arm64 DMG is built; Intel, Windows, Linux, and mobile packaging are gone. | `scripts/build-macos-release-dmgs.sh` |
 
 ## MowooTv vs. official Nuvio
 
-All apps played the same stream on an **M1 MacBook Air (8 GB) on battery**, with Low Power Mode off and only one app open at a time. Each figure is from about 30 seconds of sampling with `top`, `ioreg`, `footprint`, and `sample`, a few minutes after launch. MowooTv's numbers are from the current release.
+All apps played the same stream on an **M1 MacBook Air (8 GB) on battery**, with Low Power Mode off and only one app open at a time. Each figure is from about 30 seconds of sampling with `top`, `ioreg`, `footprint`, and `sample`, a few minutes after launch. This table compares official Nuvio 0.1.42-alpha with MowooTv 0.1.42-alpha.
 
 | Measurement | Official Nuvio 0.1.42-alpha | **MowooTv** | Change vs. Nuvio | Harbor (for reference) |
 |---|---|---|---|---|
@@ -61,6 +62,21 @@ Notes:
 - Video decoding is on Apple's hardware decoder in all three apps.
 - Harbor's CPU includes a separate background process that generates seek-bar thumbnails. Harbor is built in Rust on macOS's own web view, with no Java runtime, which is why it uses less memory.
 - The HDR change doesn't affect the MacBook Air, which has no HDR display, so it isn't part of these numbers.
+
+## 0.1.44-beta vs. 0.1.42-alpha
+
+MowooTv 0.1.44-beta includes Nuvio Desktop 0.1.44-beta. These runs alternated between the two MowooTv releases on the same M1 MacBook Air.
+
+| Measurement | 0.1.42-alpha | **0.1.44-beta** |
+|---|---|---|
+| Home screen on battery, CPU | 3.9–4.1% | **1.2–1.9%** ¹ |
+| Home screen on battery, app in the background, CPU | 3.9% | **1.3%** ¹ |
+| Home screen plugged in, CPU | 4.3–5.3% | 4.7–4.9% |
+| Home screen plugged in, memory | 690–732 MB | **626–664 MB** |
+| Movie on battery, CPU | 37% | 36% ¹ |
+| Movie on battery, GPU | 22% | 23% ¹ |
+
+¹ Measured on a build from just before the class archive fix. Movie figures are one run each, so treat them as a tie.
 
 ## Build from source
 
