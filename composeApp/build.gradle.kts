@@ -20,6 +20,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
@@ -665,6 +666,7 @@ val macosPlayerBridgeCommand = if (missingMacosPlayerBridgeInputs.isNotEmpty()) 
           -I${shellQuote(macosLibmpvHeaders.asFile.absolutePath)} \
           -L"${'$'}{SWIFT_LIB}" \
           -L/usr/lib/swift \
+          -framework UniformTypeIdentifiers \
           -framework AppKit \
           -framework IOKit \
           -framework OpenGL \
@@ -1114,7 +1116,20 @@ val downloadDesktopAudioSyncRuntime = sherpaOnnxDesktopJars.map { (jarName, jarS
     }
 }
 
+val desktopLauncher = javaToolchains.launcherFor {
+    languageVersion.set(JavaLanguageVersion.of(25))
+}
+
+tasks.withType<KotlinJvmCompile>().matching { it.name.endsWith("KotlinDesktop") }.configureEach {
+    kotlinJavaToolchain.toolchain.use(desktopLauncher)
+}
+
+tasks.withType<JavaExec>().matching { it.name == "desktopRun" }.configureEach {
+    javaLauncher.set(desktopLauncher)
+}
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
+    javaLauncher.set(desktopLauncher)
     jvmArgs("--add-opens=java.desktop/java.awt.event=ALL-UNNAMED")
     doFirst {
         val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
@@ -1397,6 +1412,7 @@ tasks.matching {
 
 compose.desktop {
     application {
+        javaHome = desktopLauncher.get().metadata.installationPath.asFile.absolutePath
         mainClass = "com.nuvio.app.MainKt"
         val smokePlayerUrl = providers.gradleProperty("nuvio.desktop.smokePlayerUrl").orNull
             ?: System.getenv("NUVIO_DESKTOP_SMOKE_PLAYER_URL")
