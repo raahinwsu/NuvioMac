@@ -73,10 +73,13 @@ MowooTv 0.1.44-beta includes Nuvio Desktop 0.1.44-beta. These runs alternated be
 | Home screen on battery, app in the background, CPU | 3.9% | **1.3%** ¹ |
 | Home screen plugged in, CPU | 4.3–5.3% | 4.7–4.9% |
 | Home screen plugged in, memory | 690–732 MB | **626–664 MB** |
-| Movie on battery, CPU | 37% | 36% ¹ |
-| Movie on battery, GPU | 22% | 23% ¹ |
+| Movie on battery, CPU | 37% | 34% ² |
+| Movie on battery, GPU | 22% | 23–26% ² |
+| Movie on battery, memory | ~1.23 GB | **~1.07 GB** ² |
 
-¹ Measured on a build from just before the class archive fix. Movie figures are one run each, so treat them as a tie.
+¹ Measured on a build from just before the class archive fix.
+
+² Two samples of the published release in one sitting, taken separately from the 0.1.42-alpha run and not matched to the same scene. The lower GPU figure is from an earlier build with the same player code, matched to the same scene. Treat CPU and GPU as about the same; the memory drop is larger than the usual variation.
 
 ## Build from source
 
